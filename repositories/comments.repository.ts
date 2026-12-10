@@ -10,6 +10,10 @@ type CommentRow = {
   created_at: Date;
 };
 
+type IdRow = {
+  id: number;
+};
+
 const joinedComment = `
   SELECT c.id, c.post_id, c.body, c.author_id, u.display_name, c.created_at
   FROM comments AS c
@@ -40,30 +44,23 @@ export async function find(id: number): Promise<Comment | null> {
 }
 
 export async function add(input: NewComment): Promise<Comment> {
-  const result = await pool.query<CommentRow>(
-    `WITH inserted AS (
-       INSERT INTO comments (post_id, body, author_id)
-       VALUES ($1, $2, $3)
-       RETURNING id
-     )
-     ${joinedComment}
-     WHERE c.id = (SELECT id FROM inserted)`,
+  const result = await pool.query<IdRow>(
+    `INSERT INTO comments (post_id, body, author_id)
+     VALUES ($1, $2, $3)
+     RETURNING id`,
     [input.postId, input.body, input.authorId]
   );
-  return toComment(result.rows[0]);
+  const comment = await find(result.rows[0].id);
+  if (!comment) throw new Error('Inserted comment was not found');
+  return comment;
 }
 
 export async function change(id: number, body: string): Promise<Comment | null> {
-  const result = await pool.query<CommentRow>(
-    `WITH changed AS (
-       UPDATE comments SET body = $1 WHERE id = $2
-       RETURNING id
-     )
-     ${joinedComment}
-     WHERE c.id = (SELECT id FROM changed)`,
+  const result = await pool.query<IdRow>(
+    `UPDATE comments SET body = $1 WHERE id = $2 RETURNING id`,
     [body, id]
   );
-  return result.rows[0] ? toComment(result.rows[0]) : null;
+  return result.rows[0] ? find(result.rows[0].id) : null;
 }
 
 export async function remove(id: number): Promise<boolean> {

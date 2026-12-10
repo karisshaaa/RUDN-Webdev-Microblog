@@ -11,6 +11,10 @@ type PostRow = {
   created_at: Date;
 };
 
+type IdRow = {
+  id: number;
+};
+
 const joinedPost = `
   SELECT p.id, p.title, p.body, p.author_id, u.display_name,
          COUNT(c.id)::integer AS comments_count, p.created_at
@@ -71,18 +75,15 @@ export async function find(id: number): Promise<Post | null> {
 }
 
 export async function add(input: NewPost): Promise<Post> {
-  const result = await pool.query<PostRow>(
-    `WITH inserted AS (
-       INSERT INTO posts (title, body, author_id)
-       VALUES ($1, $2, $3)
-       RETURNING id
-     )
-     ${joinedPost}
-     WHERE p.id = (SELECT id FROM inserted)
-     GROUP BY p.id, u.id`,
+  const result = await pool.query<IdRow>(
+    `INSERT INTO posts (title, body, author_id)
+     VALUES ($1, $2, $3)
+     RETURNING id`,
     [input.title, input.body, input.authorId]
   );
-  return toPost(result.rows[0]);
+  const post = await find(result.rows[0].id);
+  if (!post) throw new Error('Inserted post was not found');
+  return post;
 }
 
 export async function change(id: number, input: PostChanges): Promise<Post | null> {
@@ -99,17 +100,13 @@ export async function change(id: number, input: PostChanges): Promise<Post | nul
   }
 
   values.push(String(id));
-  const result = await pool.query<PostRow>(
-    `WITH changed AS (
-       UPDATE posts SET ${assignments.join(', ')} WHERE id = $${values.length}
-       RETURNING id
-     )
-     ${joinedPost}
-     WHERE p.id = (SELECT id FROM changed)
-     GROUP BY p.id, u.id`,
+  const result = await pool.query<IdRow>(
+    `UPDATE posts SET ${assignments.join(', ')}
+     WHERE id = $${values.length}
+     RETURNING id`,
     values
   );
-  return result.rows[0] ? toPost(result.rows[0]) : null;
+  return result.rows[0] ? find(result.rows[0].id) : null;
 }
 
 export async function remove(id: number): Promise<boolean> {
